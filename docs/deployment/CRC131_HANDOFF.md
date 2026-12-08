@@ -1,8 +1,8 @@
-# FewClick CRC131 v1 部署交接
+# fewclick-structure-12_8 部署交接
 
-冻结 2026-12-08 的首轮整片推理版本。离线部署包为 `crc131-v1.tar.gz`，解压后入口在 `deploy/crc131`。共享 NFS 已提供解压好的冻结版本和经校验的离线包。包内包含训练 1,200 步的 Spatial 解码器、HG-mix 像素特征投影（含 BatchNorm 缓冲）、推理实现、权重指纹和三个合成验收用例。原始 WSI 可直接从目标机挂载的 NFS 读取。共享盘上已有固定版本的 Phikon-v2，使用范围参照原许可。[Phikon-v2 许可](https://huggingface.co/owkin/phikon-v2/blob/2ae989a9c40cffaa27f0a6cb29cc94d1d6f9a5fd/LICENSE.pdf)
+冻结 2026-12-08 的首轮整片推理版本。离线部署包为 `fewclick-structure-12_8.tar.gz`，解压后入口在 `fewclick-structure-12_8`。共享 NFS 已提供解压好的冻结版本和经校验的离线包。包内包含训练 1,200 步的 Spatial 解码器、HG-mix 像素特征投影（含 BatchNorm 缓冲）、推理实现、权重指纹和三个合成验收用例。原始 WSI 可直接从目标机挂载的 NFS 读取。共享盘上已有固定版本的 Phikon-v2，使用范围参照原许可。[Phikon-v2 许可](https://huggingface.co/owkin/phikon-v2/blob/2ae989a9c40cffaa27f0a6cb29cc94d1d6f9a5fd/LICENSE.pdf)
 
-发布包 SHA-256 为 `4fb617ad11c46d5617dcf88bc17845b9da79b70a3dba679b0c759852e760ce2f`。
+发布包 SHA-256 为 `8fc68fb8d159df1287fec0ae0df008aa56fbe37e0163b1b1ad81877f86049078`。
 
 ## 1. 安装与验收
 
@@ -11,10 +11,10 @@
 ```bash
 # 若挂载点不同，只改第一行。后续输出写在当前工作目录。
 export FC_SHARE=/path/to/shared/project-root
-export FC_APP="$FC_SHARE/fewclick_v3/deploy/crc131-v1/deploy/crc131"
+export FC_APP="$FC_SHARE/fewclick_v3/deploy/fewclick-structure-12_8"
 export FC_BACKBONE="$FC_SHARE/fewclick_v2/model_weights/phikon-v2"
-mkdir -p "$HOME/crc131-demo"
-cd "$HOME/crc131-demo"
+mkdir -p "$HOME/fewclick-structure-demo"
+cd "$HOME/fewclick-structure-demo"
 python3.10 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r "$FC_APP/requirements.txt"
