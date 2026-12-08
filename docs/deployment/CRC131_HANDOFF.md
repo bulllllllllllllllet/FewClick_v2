@@ -1,59 +1,53 @@
-# fewclick-structure-12_8 部署交接
+# CRC131 首轮整片分割部署交接
 
-冻结 2026-12-08 的首轮整片推理版本。离线部署包为 `fewclick-structure-12_8.tar.gz`，解压后入口在 `fewclick-structure-12_8`。共享 NFS 已提供解压好的冻结版本和经校验的离线包。包内包含训练 1,200 步的 Spatial 解码器、HG-mix 像素特征投影（含 BatchNorm 缓冲）、推理实现、权重指纹和三个合成验收用例。原始 WSI 可直接从目标机挂载的 NFS 读取。共享盘上已有固定版本的 Phikon-v2，使用范围参照原许可。[Phikon-v2 许可](https://huggingface.co/owkin/phikon-v2/blob/2ae989a9c40cffaa27f0a6cb29cc94d1d6f9a5fd/LICENSE.pdf)
+当前冻结版为 **fewclick-structure-12_8-joint**，选用直接联合训练的 arm0 最后一步（262）。点、框和闭合自由路径共用一个原生 HG-mix 解码器。推理加载 HG_mix.pt 和 arm0.pt 两个文件，二者共同组成一个模型。默认概率阈值为 0.5。旧 Spatial 版 fewclick-structure-12_8 的冻结包和对应 HANDOFF.md 仍在同级目录，可用于回放历史结果。
 
-发布包 SHA-256 为 `8fc68fb8d159df1287fec0ae0df008aa56fbe37e0163b1b1ad81877f86049078`。
+## 共享盘和运行环境
 
-## 1. 安装与验收
+目标机需要 Linux、Python 3.10、可用的 CUDA GPU、libvips 和 TIFF 解码支持。验证环境为 torch 2.9.1+cu128。已有同版本环境可直接激活；新环境先安装匹配驱动的 CUDA 版 PyTorch，再安装发布目录中的 requirements.txt。启动时检查原生基座和联合训练增量的 SHA-256。发布包自带原生运行代码快照 runtime.zip。
 
-以下命令针对 Linux、Python 3.10。已验证的 GPU 环境使用 PyTorch 2.9.1+cu128。系统需安装 libvips，读取厂商格式时需启用对应 WSI 解码器。Ubuntu 可用 `sudo apt-get install libvips42 libopenslide0`，新版发行版可能使用 `libvips42t64` 和 `libopenslide1`。
-
-```bash
-# 若挂载点不同，只改第一行。后续输出写在当前工作目录。
-export FC_SHARE=/path/to/shared/project-root
-export FC_APP="$FC_SHARE/fewclick_v3/deploy/fewclick-structure-12_8"
-export FC_BACKBONE="$FC_SHARE/fewclick_v2/model_weights/phikon-v2"
-mkdir -p "$HOME/fewclick-structure-demo"
-cd "$HOME/fewclick-structure-demo"
-python3.10 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r "$FC_APP/requirements.txt"
-OMP_NUM_THREADS=2 python "$FC_APP/smoke.py"
-```
-
-三种提示依次输出 clicks 52、box 79、path 84 个前景格，并自动比对原研究推理代码产生的完整掩膜 SHA-256。此步在 CPU 即可验证权重、坐标和解码路径。已有本版 HG-mix 缓存可直接跳到第 3 步。
-
-## 2. 从原始 WSI 生成特征
-
-```bash
-# 将此变量设为本机能读取的切片绝对路径
-export FC_SLIDE=/data/slide.tif
-python "$FC_APP/infer.py" cache "$FC_SLIDE" slide.features.npy --backbone "$FC_BACKBONE" --device cuda
-```
-
-CLI 会核查三个骨干文件和投影权重的 SHA-256。输入按 level 0 的 8 位 RGB H&E、约 0.25 µm/px 设计；缓存工具按原生像素采样，不会按不同扫描倍率自动校正。每个视野取 1024 × 1024，步移 768，边缘补白，缩到 512 后做 HG-mix 的整窗与四象限融合。投影后按格合并重叠窗并归一化，保存 float32 的 H × W × 64 NPY，H、W 分别为原图高、宽除以 32 后向上取整。磁盘占用约 H × W × 256 字节。重复交互直接复用本片缓存。
-
-部署提取的是当时 Spatial 真正读取的 fine pixel embedding 分支。与原研究版完整 Pilot 的单窗投影在两个独立随机 RGB 输入上逐格比较，GPU 最大绝对误差均为 0。历史缓存构建有时会为预定提示额外加入一窗，新平台从原片重建统一覆盖网格，局部重叠融合可能存在差异。严格复现历史整片预测时可从历史 NPZ 取出 features 数组作为 NPY 输入。
-
-## 3. 输入提示，查看预测
-
-```bash
-echo '{"box":[5,5,20,29]}' > prompt.json
-python "$FC_APP/infer.py" predict slide.features.npy prompt.json mask.npy --threshold 0.5 --device cuda --slide "$FC_SLIDE" --overlay preview.png
-```
-
-示例坐标只演示格式。浏览器或查看器需要先把屏幕点击逆变换到 level-0 原片像素，再转到本网格。提示采用 xy 顺序，数组用 [y,x] 读取。正负点坐标分别向下取整 x/32 和 y/32。紧框左上向下取整、右下向上取整，右下界为开区间。路径顶点用浮点 x/32、y/32，最后一点自动连回第一点。
-
-| 用户操作 | prompt.json 示例 |
+| 用途 | 路径 |
 |---|---|
-| 仅正负点 | `{"positive":[[10,12]],"negative":[[22,13]]}` |
-| 自由路径 | `{"path":[[5,6],[14,7],[18,20],[9,28]]}` |
-| 框内加点 | `{"box":[5,5,24,29],"positive":[[10,12]],"negative":[[22,13]]}` |
+| 新版入口、权重、用例和校验清单 | `/nfs-medical3/zyh/fewclick_v3/deploy/fewclick-structure-12_8-joint/` |
+| 共享 Phikon-v2 骨干和图像预处理器 | `/nfs-medical3/zyh/fewclick_v2/model_weights/phikon-v2/` |
+| 原生构造函数校验的初始化文件 | `/nfs-medical3/zyh/v4/phase1/models/deeplabv3_resnet50_coco-cd0a2569.pth` |
+| 原验证集、点位和配对结果 | `/nfs-medical3/zyh/fewclick_v3/runs/unified_wsi_1208_193000/` |
 
-每次可给一个紧框或一条闭合路径，可同时传正负点。mask.npy 是与特征格对齐的布尔数组；preview.png 是叠加在原图缩略图上的蓝色预测。更换 JSON 后重新运行 predict。默认阈值冻结为 0.5。此发布入口覆盖首轮预测，后续纠错实验使用的历史掩膜和传播开关属于另一个回放流程。
+上述共享依赖按原绝对路径挂载；本节自带的 CRC 示例还需能读取 `/nfs-medical/` 下的原片。保持 Phikon-v2 的原许可。运行前可执行以下命令，输出写入本机工作目录。
 
-## 4. 结果与边界
+```bash
+export FC_APP=/nfs-medical3/zyh/fewclick_v3/deploy/fewclick-structure-12_8-joint
+export PYTHONPATH=/nfs-medical3/zyh/fewclick_v2/vendor/phikon-v2
+export CUDA_VISIBLE_DEVICES=0 OMP_NUM_THREADS=2 VIPS_CONCURRENCY=2
+(cd "$FC_APP" && sha256sum -c SHA256SUMS && sha256sum -c shared.sha256)
+python "$FC_APP/infer.py" "$FC_APP/example.json" ./joint-demo
+(cd ./joint-demo && sha256sum -c "$FC_APP/example-masks.sha256")
+```
 
-131 张训练片，11 类组织。14 张历史测试片、98 个可提供完整示例的片－组织任务覆盖 10 类。阈值 0.5 时，紧框整片／严格远端 Dice 为 0.326／0.312，自由路径为 0.348／0.334。路径阈值降至校准窗口选出的 0.0471 时，整片 Dice 为 0.338，非目标格误报率从 3.9% 升至 15.1%。测试提示由来源标注模拟，部分间质、肌层仍有漏检。这些结果用于对照部署表现。
+示例选取历史评测中的脂肪任务，使用当时的一正一负、紧框和外轮廓。该命令一次读取整片，生成 points、box、path 三组 NPY 布尔掩膜和同名 PNG 叠加图。每个输出格约覆盖原片 32×32 像素，索引为 [行,列]。验收指纹来自本机验证环境；不同 GPU 或软件栈的浮点差异可能影响阈值附近的格子。
 
-已在原 Linux 主机执行原始合成 TIFF → 缓存 → 路径 → mask 和 PNG 全流程。1280 × 1080 的输入得到 34 × 40 × 64 特征和 34 × 40 掩膜；缓存覆盖多个重叠窗口与补白边缘。下载、拷贝或升级后先执行 smoke.py。其他平台的驱动、libvips 格式支持和速度需在部署机验证。
+## 换片或接入交互界面
+
+复制 example.json 到可写目录，将 slide 改为新的 level-0 RGB H&E 切片绝对路径。在查看器中选一个 1024×1024 原片像素的示例窗口，origin 填该窗口左上角的 level-0 整数 [X,Y]。各提示都在这个窗口内表达。建议使用与当前 CRC 数据接近的扫描倍率，入口按原始像素采样。
+
+| 字段 | 坐标约定 |
+|---|---|
+| points | 依次为一个正点和一个负点，各为局部 512×512 输入上的 [x,y]。若前端传来相对原片左上边界的连续坐标，转换为 (X−originX)/2−0.5、(Y−originY)/2−0.5。 |
+| rect | 局部 512 网格的整数 [左,上,右,下]。原片框减去 origin 后除以 2，左上向下取整，右下向上取整。右下界为开区间。 |
+| path | 局部整数像素顶点，最后一个点自动连回第一个。rect 必须包住全部顶点，可用最小坐标和最大坐标加一构造。画框或路径时在窗口内留出外圈，供模型抽取负锚点。 |
+
+例如，若只看框选，保留 slide、origin，并设置 `"prompts":{"box":{"rect":[80,120,260,310]}}`。纯点使用 `"prompts":{"points":{"points":[[150,180],[330,220]]}}`。自由路径的完整格式见 example.json。框内再加一正一负时，可在 prompts 的 mixed 项下同时给 rect 和 points。输入一张片、一个示例窗口即可运行，无需远端真值。旧 Spatial 的 64 通道整片特征缓存与本版输入接口不兼容。
+
+推理取原生 1×、2×、4× 视野，以 768 个 level-0 像素步移覆盖全片，将重叠窗的概率取均值后以 0.5 生成掩膜。本版冻结的是首轮交互，多轮补点和上一轮掩膜未纳入发布接口。
+
+## 对照结果
+
+训练使用 131 张 CRC 切片、11 类组织。8 张历史测试片以相同提示回放，各类组织等权，表内为整片 Dice／严格远端 Dice。
+
+| 提示 | 配对任务 | v2 HG-mix | 本次冻结版 |
+|---|---:|---:|---:|
+| 一正一负 | 88 | 0.4717／0.3657 | 0.5297／0.4151 |
+| 紧框 | 79 | 0.3544／0.2633 | 0.3846／0.2847 |
+| 自由路径 | 79 | 0.4442／0.3308 | 0.4770／0.3627 |
+
+区域提示由示例标注模拟，v2 通过区域内外锚点接受同一提示。纯点提升主要来自默认阈值下误报减少；整片逐任务平均召回率由 0.8095 降到 0.7278。部署验收时同时查看误报和漏检。
